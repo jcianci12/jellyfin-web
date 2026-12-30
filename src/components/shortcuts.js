@@ -21,6 +21,7 @@ function playAllFromHere(card, serverId, queue) {
     const parent = card.parentNode;
     const className = card.classList.length ? (`.${card.classList[0]}`) : '';
     const cards = parent.querySelectorAll(`${className}[data-id]`);
+    const playlistId = dom.parentWithAttribute(card, 'data-playlistid')?.getAttribute('data-playlistid');
 
     const ids = [];
 
@@ -49,7 +50,8 @@ function playAllFromHere(card, serverId, queue) {
             } else {
                 return playbackManager.play({
                     items: result.Items,
-                    startIndex: startIndex
+                    startIndex: startIndex,
+                    playlistId
                 });
             }
         });
@@ -68,7 +70,8 @@ function playAllFromHere(card, serverId, queue) {
         return playbackManager.play({
             ids: ids,
             serverId: serverId,
-            startIndex: startIndex
+            startIndex: startIndex,
+            playlistId
         });
     }
 }

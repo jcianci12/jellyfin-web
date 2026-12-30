@@ -24,13 +24,18 @@ class PlayQueueManager {
         this._playlist = [];
         this._repeatMode = 'RepeatNone';
         this._shuffleMode = 'Sorted';
+        this._playlistId = null;
     }
 
     getPlaylist() {
         return this._playlist.slice(0);
     }
 
-    setPlaylist(items) {
+    /**
+     * @param {Array} items
+     * @param {string|null} [playlistId]
+     */
+    setPlaylist(items, playlistId = null) {
         items = items.slice(0);
 
         for (let i = 0, length = items.length; i < length; i++) {
@@ -40,6 +45,11 @@ class PlayQueueManager {
         this._currentPlaylistItemId = null;
         this._playlist = items;
         this._repeatMode = 'RepeatNone';
+        this._playlistId = playlistId || null;
+    }
+
+    getPlaylistId() {
+        return this._playlistId;
     }
 
     queue(items) {
@@ -79,6 +89,7 @@ class PlayQueueManager {
     clearPlaylist(clearCurrentItem = false) {
         const currentPlaylistItem = this._playlist.splice(this.getCurrentPlaylistIndex(), 1)[0];
         this._playlist = [];
+        this._playlistId = null;
         if (!clearCurrentItem) {
             this._playlist.push(currentPlaylistItem);
         }
@@ -134,6 +145,7 @@ class PlayQueueManager {
         }
 
         const currentPlaylistItemId = this.getCurrentPlaylistItemId();
+        const currentIndex = this.getCurrentPlaylistIndex();
         const isCurrentIndex = playlistItemIds.indexOf(currentPlaylistItemId) !== -1;
 
         this._sortedPlaylist = this._sortedPlaylist.filter(function (item) {
@@ -146,7 +158,9 @@ class PlayQueueManager {
 
         return {
             result: 'removed',
-            isCurrentIndex: isCurrentIndex
+            isCurrentIndex: isCurrentIndex,
+            // Index of the item to continue with when the current item was removed
+            nextIndex: isCurrentIndex ? Math.min(currentIndex, this._playlist.length - 1) : -1
         };
     }
 
@@ -188,6 +202,7 @@ class PlayQueueManager {
         this._currentPlaylistItemId = null;
         this._repeatMode = 'RepeatNone';
         this._shuffleMode = 'Sorted';
+        this._playlistId = null;
     }
 
     setRepeatMode(value) {

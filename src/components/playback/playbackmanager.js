@@ -7,6 +7,7 @@ import { MediaType } from '@jellyfin/sdk/lib/generated-client/models/media-type'
 import { PlaybackOrder } from '@jellyfin/sdk/lib/generated-client/models/playback-order';
 import { PlaybackErrorCode } from '@jellyfin/sdk/lib/generated-client/models/playback-error-code';
 import { getMediaInfoApi } from '@jellyfin/sdk/lib/utils/api/media-info-api';
+import { getPlaylistApi } from '@jellyfin/sdk/lib/utils/api/playlist-api';
 import Screenfull from 'screenfull';
 
 import Events from '../../utils/events.ts';
@@ -21,6 +22,7 @@ import loading from '../loading/loading';
 import { appHost } from '../apphost';
 import alert from '../alert';
 import { includesAny } from '../../utils/container.ts';
+import { randomInt } from '../../utils/number.ts';
 import { getItems } from 'lib/jellyfin-apiclient/utils/getItems';
 import { getItemBackdropImageUrl } from 'lib/jellyfin-apiclient/utils/backdropImage';
 import { toItemsRequest } from 'lib/jellyfin-apiclient/utils/legacyItemsQuery';
@@ -165,6 +167,38 @@ function getItemsForPlayback(serverId, query) {
 
         return getItems(ServerConnections.getApi(serverId), request);
     }
+}
+
+/**
+ * Gets the items of a playlist for playback. The playlist items endpoint is used
+ * instead of a regular items query so the queue keeps the playlist item ids,
+ * which lets saved playlist edits update an active queue.
+ * @param {string} serverId The server id.
+ * @param {string} playlistId The playlist id.
+ * @param {object} options Play options.
+ */
+async function getPlaylistItemsForPlayback(serverId, playlistId, options) {
+    const api = ServerConnections.getApi(serverId);
+    const { data } = await getPlaylistApi(api).getPlaylistItems({
+        playlistId,
+        fields: [ItemFields.Chapters, ItemFields.MediaSources, ItemFields.Trickplay]
+    });
+    const items = data.Items || [];
+
+    if (options.shuffle) {
+        // The playlist items endpoint does not support random sorting
+        for (let i = items.length - 1; i > 0; i--) {
+            const j = randomInt(0, i);
+            const temp = items[i];
+            items[i] = items[j];
+            items[j] = temp;
+        }
+    }
+
+    return {
+        Items: items,
+        TotalRecordCount: data.TotalRecordCount ?? items.length
+    };
 }
 
 function createStreamInfoFromUrlItem(item) {
@@ -1855,10 +1889,8 @@ export class PlaybackManager {
                         ids: firstItem.ChannelId ? [firstItem.ChannelId] : undefined
                     });
                 case BaseItemKind.Playlist:
-                    return getItemsForPlayback(serverId, {
-                        parentId: firstItem.Id,
-                        sortBy: options.shuffle ? [sortBy] : undefined
-                    });
+                    options.playlistId = firstItem.Id;
+                    return getPlaylistItemsForPlayback(serverId, firstItem.Id, options);
                 case BaseItemKind.MusicArtist:
 
                     return getItemsForPlayback(serverId, {
@@ -2385,7 +2417,7 @@ export class PlaybackManager {
                 introPlayOptions.startIndex = playStartIndex;
 
                 return playInternal(items[playStartIndex], introPlayOptions, function () {
-                    self._playQueueManager.setPlaylist(items);
+                    self._playQueueManager.setPlaylist(items, options.playlistId);
 
                     setPlaylistState(items[playStartIndex].PlaylistItemId, playStartIndex);
                     loading.hide();
@@ -3151,10 +3183,35 @@ export class PlaybackManager {
             ]);
 
             if (isCurrentIndex) {
-                return self.setCurrentPlaylistItem(self._playQueueManager.getPlaylist()[0].PlaylistItemId, player);
+                const playlist = self._playQueueManager.getPlaylist();
+                return self.setCurrentPlaylistItem(playlist[removeResult.nextIndex].PlaylistItemId, player);
             }
 
             return Promise.resolve();
+        };
+
+        /**
+         * Removes an item from the current play queue when it was removed from its source playlist.
+         * Does nothing unless the current queue was started from the given playlist.
+         * @param {string} playlistId The source playlist id.
+         * @param {string} playlistItemId The removed playlist item id.
+         * @param {object} [player] The player to use.
+         */
+        self.syncPlaylistItemRemoval = function (playlistId, playlistItemId, player) {
+            player = player || self._currentPlayer;
+            if (!player || !enableLocalPlaylistManagement(player)) {
+                return;
+            }
+
+            if (self._playQueueManager.getPlaylistId() !== playlistId) {
+                return;
+            }
+
+            if (self._playQueueManager.getPlaylist().some(function (item) {
+                return item.PlaylistItemId === playlistItemId;
+            })) {
+                return self.removeFromPlaylist([playlistItemId], player);
+            }
         };
 
         self.movePlaylistItem = function (playlistItemId, newIndex, player) {

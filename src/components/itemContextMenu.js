@@ -620,6 +620,7 @@ function executeCommand(item, id, options) {
                     playlistId: options.playlistId,
                     entryIds: [item.PlaylistItemId]
                 }).then(function () {
+                    playbackManager.syncPlaylistItemRemoval(options.playlistId, item.PlaylistItemId);
                     getResolveFunction(resolve, id, true)();
                 });
                 break;
